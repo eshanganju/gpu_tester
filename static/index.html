@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPU Stress Center — Telemetry &amp; Stress Suite</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/icon.png" />
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0d1421" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header / Command Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-mark">
+          <span class="pulse-dot" id="connDot" title="SSE Telemetry Stream"></span>
+          <div>
+            <h1 class="gpu-title" id="gpuName">Detecting NVIDIA GPU...</h1>
+            <div class="gpu-specs-line" id="gpuSpecs">
+              <span>Loading hardware capabilities...</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="status-pills">
+          <div class="pill" title="Performance State">
+            <span class="pill-label">P-STATE</span>
+            <span class="pill-val" id="hdrPstate">--</span>
+          </div>
+          <div class="pill" title="Active PCIe Link">
+            <span class="pill-label">PCIE</span>
+            <span class="pill-val" id="hdrPcie">--</span>
+          </div>
+          <div class="pill" title="Clock Throttle / Event Status">
+            <span class="pill-label">LIMIT</span>
+            <span class="pill-val" id="hdrThrottle">--</span>
+          </div>
+        </div>
+
+        <button class="btn btn-ghost" id="btnResetPeaks" title="Reset session peak readings">
+          Reset Peaks
+        </button>
+        <button class="btn btn-danger" id="btnEmergencyStop" title="Stop all OpenCL & 3D stress tests (Esc)">
+          &#9632; STOP ALL
+        </button>
+      </div>
+    </header>
+
+    <!-- Thermal Safety Alert Banner (hidden unless triggered) -->
+    <div class="alert-banner hidden" id="safetyBanner">
+      <span class="alert-icon">&#9888;</span>
+      <span id="safetyBannerText">Thermal safety cutoff reached. Stress test stopped automatically.</span>
+      <button class="btn-close-banner" id="btnDismissBanner">&times;</button>
+    </div>
+
+    <!-- Hero KPI Gauges Row -->
+    <section class="kpi-grid">
+      <!-- GPU Utilization -->
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">GPU CORE LOAD</span>
+          <span class="kpi-sub-badge" id="kpiCoreClock">-- MHz</span>
+        </div>
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 120 74">
+            <path class="gauge-track" d="M 14 66 A 46 46 0 0 1 106 66" />
+            <path class="gauge-fill cyan" id="gaugeGpu" d="M 14 66 A 46 46 0 0 1 106 66" stroke-dasharray="144.5" stroke-dashoffset="144.5" />
+          </svg>
+          <div class="gauge-center">
+            <span class="gauge-value" id="valGpuUtil">0</span><span class="gauge-unit">%</span>
+          </div>
+        </div>
+        <div class="kpi-footer">
+          <span>SM: <strong id="valSmClock">--</strong> MHz</span>
+          <span>Peak: <strong id="peakGpuUtil">0%</strong></span>
+        </div>
+      </article>
+
+      <!-- Temperature -->
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">TEMPERATURE</span>
+          <span class="kpi-sub-badge" id="kpiFans">Fans: 0%</span>
+        </div>
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 120 74">
+            <path class="gauge-track" d="M 14 66 A 46 46 0 0 1 106 66" />
+            <path class="gauge-fill temp" id="gaugeTemp" d="M 14 66 A 46 46 0 0 1 106 66" stroke-dasharray="144.5" stroke-dashoffset="144.5" />
+          </svg>
+          <div class="gauge-center">
+            <span class="gauge-value" id="valTemp">0</span><span class="gauge-unit">&deg;C</span>
+          </div>
+        </div>
+        <div class="kpi-footer">
+          <span>Cutoff: <strong id="valCutoffLabel">85&deg;C</strong></span>
+          <span>Peak: <strong id="peakTemp">0&deg;C</strong></span>
+        </div>
+      </article>
+
+      <!-- Board Power -->
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">BOARD POWER</span>
+          <span class="kpi-sub-badge" id="kpiPowerPct">0% TDP</span>
+        </div>
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 120 74">
+            <path class="gauge-track" d="M 14 66 A 46 46 0 0 1 106 66" />
+            <path class="gauge-fill purple" id="gaugePower" d="M 14 66 A 46 46 0 0 1 106 66" stroke-dasharray="144.5" stroke-dashoffset="144.5" />
+          </svg>
+          <div class="gauge-center">
+            <span class="gauge-value" id="valPower">0</span><span class="gauge-unit">W</span>
+          </div>
+        </div>
+        <div class="kpi-footer">
+          <span>Cap: <strong id="valPowerCap">330 W</strong></span>
+          <span>Peak: <strong id="peakPower">0 W</strong></span>
+        </div>
+      </article>
+
+      <!-- VRAM Usage -->
+      <article class="card kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">VRAM MEMORY</span>
+          <span class="kpi-sub-badge" id="kpiMemClock">-- MHz</span>
+        </div>
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 120 74">
+            <path class="gauge-track" d="M 14 66 A 46 46 0 0 1 106 66" />
+            <path class="gauge-fill emerald" id="gaugeVram" d="M 14 66 A 46 46 0 0 1 106 66" stroke-dasharray="144.5" stroke-dashoffset="144.5" />
+          </svg>
+          <div class="gauge-center">
+            <span class="gauge-value" id="valVramPct">0</span><span class="gauge-unit">%</span>
+          </div>
+        </div>
+        <div class="kpi-footer">
+          <span id="valVramRatio">0 / 0 MiB</span>
+          <span>Bus: <strong id="valMemUtil">0%</strong></span>
+        </div>
+      </article>
+
+      <!-- Interconnect & Media -->
+      <article class="card kpi-card kpi-detail-card">
+        <div class="kpi-head">
+          <span class="kpi-label">INTERCONNECT &amp; ENGINES</span>
+          <span class="kpi-sub-badge" id="kpiVideoClock">VID -- MHz</span>
+        </div>
+        <div class="mini-metrics-list">
+          <div class="mini-row">
+            <span class="mini-k">PCIe TX (H&larr;G)</span>
+            <span class="mini-v" id="valPcieTx">0.0 MB/s</span>
+          </div>
+          <div class="mini-row">
+            <span class="mini-k">PCIe RX (H&rarr;G)</span>
+            <span class="mini-v" id="valPcieRx">0.0 MB/s</span>
+          </div>
+          <div class="mini-row">
+            <span class="mini-k">NVENC / NVDEC</span>
+            <span class="mini-v"><span id="valEnc">0</span>% / <span id="valDec">0</span>%</span>
+          </div>
+          <div class="mini-row">
+            <span class="mini-k">Peak Boost Clock</span>
+            <span class="mini-v" id="peakClock">0 MHz</span>
+          </div>
+          <div class="mini-row">
+            <span class="mini-k">Fan Speeds</span>
+            <span class="mini-v" id="valFanList">--</span>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Live Time-Series Telemetry Charts -->
+    <section class="charts-grid">
+      <article class="card chart-card">
+        <div class="chart-header">
+          <div>
+            <h2>Utilization &amp; Memory Load</h2>
+            <span class="chart-subtitle">Last 2 minutes (4 Hz NVML)</span>
+          </div>
+          <div class="chart-legend">
+            <span class="leg"><i class="dot cyan"></i>GPU Core %</span>
+            <span class="leg"><i class="dot amber"></i>Mem Bus %</span>
+            <span class="leg"><i class="dot emerald"></i>VRAM %</span>
+          </div>
+        </div>
+        <div class="canvas-wrap"><canvas id="chartUtil"></canvas></div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="chart-header">
+          <div>
+            <h2>Thermal &amp; Power Draw</h2>
+            <span class="chart-subtitle">Temperature (&deg;C) &amp; Board Power (W)</span>
+          </div>
+          <div class="chart-legend">
+            <span class="leg"><i class="dot rose"></i>Temp (&deg;C)</span>
+            <span class="leg"><i class="dot purple"></i>Power (W)</span>
+            <span class="leg"><i class="dot dashed"></i>Cutoff</span>
+          </div>
+        </div>
+        <div class="canvas-wrap"><canvas id="chartThermal"></canvas></div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="chart-header">
+          <div>
+            <h2>Clock Frequencies</h2>
+            <span class="chart-subtitle">Graphics Core &amp; GDDR Memory (MHz)</span>
+          </div>
+          <div class="chart-legend">
+            <span class="leg"><i class="dot sky"></i>Graphics MHz</span>
+            <span class="leg"><i class="dot emerald"></i>Memory MHz</span>
+          </div>
+        </div>
+        <div class="canvas-wrap"><canvas id="chartClocks"></canvas></div>
+      </article>
+
+      <article class="card chart-card">
+        <div class="chart-header">
+          <div>
+            <h2>Cooling &amp; PCIe Throughput</h2>
+            <span class="chart-subtitle">Fan % &amp; Live PCIe TX+RX (MB/s)</span>
+          </div>
+          <div class="chart-legend">
+            <span class="leg"><i class="dot cyan"></i>Fan %</span>
+            <span class="leg"><i class="dot amber"></i>PCIe MB/s</span>
+          </div>
+        </div>
+        <div class="canvas-wrap"><canvas id="chartPcieFan"></canvas></div>
+      </article>
+    </section>
+
+    <!-- Native OpenCL Stress Test Command Center -->
+    <section class="card stress-section">
+      <div class="section-header">
+        <div>
+          <h2>Native GPU Stress Test Suite <span class="badge-tech">OpenCL Compute</span></h2>
+          <p class="section-desc">Hardware-accelerated OpenCL kernels compiled directly for your GPU. Every batch is WDDM-safe (&lt;80ms) for instant emergency stop.</p>
+        </div>
+      </div>
+
+      <!-- Stress Global Configuration Controls -->
+      <div class="stress-controls-bar">
+        <div class="ctrl-group">
+          <label for="ctrlIntensity">Intensity: <strong id="lblIntensity">100% (Extreme)</strong></label>
+          <div class="ctrl-row">
+            <input type="range" id="ctrlIntensity" min="20" max="100" step="5" value="100" />
+            <div class="quick-btns">
+              <button class="chip-btn" data-intensity="25">25%</button>
+              <button class="chip-btn" data-intensity="50">50%</button>
+              <button class="chip-btn" data-intensity="75">75%</button>
+              <button class="chip-btn active" data-intensity="100">100%</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <label for="ctrlDuration">Duration</label>
+          <select id="ctrlDuration">
+            <option value="15">15 seconds (Quick)</option>
+            <option value="30">30 seconds</option>
+            <option value="60" selected>1 minute</option>
+            <option value="120">2 minutes</option>
+            <option value="300">5 minutes</option>
+            <option value="0">Continuous (Manual Stop)</option>
+          </select>
+        </div>
+
+        <div class="ctrl-group">
+          <label for="ctrlVram">VRAM Target: <strong id="lblVram">8 GB</strong></label>
+          <input type="range" id="ctrlVram" min="2" max="14" step="1" value="8" />
+        </div>
+
+        <div class="ctrl-group">
+          <label for="ctrlCutoff">Thermal Cutoff: <strong id="lblCutoff">85&deg;C</strong></label>
+          <input type="range" id="ctrlCutoff" min="68" max="89" step="1" value="85" />
+        </div>
+      </div>
+
+      <!-- Live Running Stress Banner -->
+      <div class="active-stress-panel idle" id="activeStressPanel">
+        <div class="active-left">
+          <div class="active-state-row">
+            <span class="state-badge" id="stressBadge">IDLE</span>
+            <h3 id="stressActiveName">No Native Stress Test Running</h3>
+          </div>
+          <p class="active-status-text" id="stressStatusText">Select any workload card below to begin stressing the GPU.</p>
+          <div class="progress-track">
+            <div class="progress-bar" id="stressProgressBar" style="width: 0%"></div>
+          </div>
+          <div class="secondary-chips" id="stressSecondaryChips"></div>
+        </div>
+
+        <div class="active-right">
+          <div class="big-metric">
+            <div class="big-metric-val" id="stressMetricVal">--</div>
+            <div class="big-metric-unit" id="stressMetricUnit">READY</div>
+          </div>
+          <div class="active-stats-col">
+            <div>Peak: <strong id="stressMetricPeak">--</strong></div>
+            <div>Efficiency: <strong id="stressEfficiency">--</strong></div>
+            <div>Elapsed: <strong id="stressElapsed">0.0s</strong></div>
+            <div id="stressVramErrRow">VRAM Errors: <strong id="stressVramErr" class="ok-text">0</strong></div>
+          </div>
+          <button class="btn btn-danger hidden" id="btnStopCompute">Stop Test</button>
+        </div>
+      </div>
+
+      <!-- 6 Stress Test Cards Grid -->
+      <div class="test-cards-grid" id="testCardsGrid">
+        <!-- Populated dynamically from /api/info catalog -->
+      </div>
+    </section>
+
+    <!-- Interactive 3D Graphics Pipeline Stress (WebGL2 Raymarcher) -->
+    <section class="card webgl-section">
+      <div class="section-header webgl-head">
+        <div>
+          <h2>3D Shader &amp; Raymarching Stress <span class="badge-tech purple">WebGL2 Graphics Pipeline</span></h2>
+          <p class="section-desc">Stresses the GPU's 3D rasterizer &amp; fragment shader pipeline directly in real time. Can run solo or stacked with OpenCL compute tests.</p>
+        </div>
+        <div class="webgl-actions">
+          <button class="btn btn-primary" id="btnToggle3D">&#9654; Start 3D Shader Stress</button>
+        </div>
+      </div>
+
+      <div class="webgl-layout">
+        <div class="webgl-viewport-wrap">
+          <canvas id="webglCanvas"></canvas>
+          <div class="webgl-overlay" id="webglOverlay">
+            <div class="webgl-idle-msg">
+              <div class="webgl-idle-icon">&#9670;</div>
+              <div>3D Raymarcher Standby</div>
+              <small>Click "Start 3D Shader Stress" to hammer the pixel shader pipeline</small>
+            </div>
+          </div>
+          <div class="webgl-hud hidden" id="webglHud">
+            <span>FPS: <strong id="glFps">0</strong></span>
+            <span>Frame: <strong id="glFrameMs">0.0 ms</strong></span>
+            <span>Res: <strong id="glRes">0&times;0</strong></span>
+            <span>Rate: <strong id="glMpps">0 MP/s</strong></span>
+          </div>
+        </div>
+
+        <div class="webgl-controls">
+          <div class="ctrl-group">
+            <label for="glScene">Shader Workload</label>
+            <select id="glScene">
+              <option value="mandelbulb">3D Mandelbulb Fractal (Heavy Raymarch)</option>
+              <option value="gyroid">Infinite Neon Gyroid Reactor</option>
+              <option value="plasma">Hyper-Voronoi Volumetric Plasma</option>
+            </select>
+          </div>
+
+          <div class="ctrl-group">
+            <label for="glSteps">Raymarch Steps / Pixel: <strong id="lblGlSteps">128</strong></label>
+            <input type="range" id="glSteps" min="32" max="256" step="16" value="128" />
+          </div>
+
+          <div class="ctrl-group">
+            <label for="glScale">Supersampling Scale: <strong id="lblGlScale">1.5&times;</strong></label>
+            <input type="range" id="glScale" min="0.5" max="3.0" step="0.25" value="1.5" />
+          </div>
+
+          <div class="ctrl-group">
+            <label for="glExtraPasses">Multi-Pass Overdraw: <strong id="lblGlPasses">1&times;</strong></label>
+            <input type="range" id="glExtraPasses" min="1" max="6" step="1" value="1" />
+          </div>
+
+          <div class="webgl-tip">
+            <strong>Tip:</strong> Cranking <em>Raymarch Steps</em> to 256 and <em>Supersampling</em> to 3&times; renders millions of complex fragment shader loops per frame, loading the graphics/3D engine heavily.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Split: Stress Run History + Active GPU Processes -->
+    <section class="bottom-grid">
+      <article class="card">
+        <div class="section-header compact">
+          <h2>Stress Test Run Log</h2>
+          <span class="chart-subtitle">Session results &amp; peak metrics</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Workload</th>
+                <th>Duration</th>
+                <th>Peak Throughput</th>
+                <th>Peak Temp</th>
+                <th>Peak Power</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="runsTableBody">
+              <tr><td colspan="7" class="empty-cell">No stress runs completed yet. Launch any test above!</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="section-header compact">
+          <h2>Active GPU Processes</h2>
+          <span class="chart-subtitle" id="procCountLabel">0 processes</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Process</th>
+                <th>PID</th>
+                <th>Engine</th>
+                <th>VRAM</th>
+              </tr>
+            </thead>
+            <tbody id="procTableBody">
+              <tr><td colspan="4" class="empty-cell">Querying NVML processes...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
